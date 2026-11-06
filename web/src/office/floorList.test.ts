@@ -346,6 +346,13 @@ describe('areaCounts', () => {
     const counts = areaCounts({ agents, defs: [def()] }, filters());
     expect(counts.work).toEqual({ count: 2, need: 1, tone: 'red' });
     expect(counts.lounge).toEqual({ count: 2, need: 0, tone: 'calm' });
+    expect(counts.all.count).toBe(4);
+  });
+
+  it('counts someone briefing in the meeting room only in the whole office', () => {
+    const briefing = agent({ id: 'brief', state: 'spawning' });
+    const counts = areaCounts({ agents: [briefing], defs: [] }, filters());
+    expect([counts.all.count, counts.work.count, counts.lounge.count]).toEqual([1, 0, 0]);
   });
 
   it('counts the same whichever part is chosen, so the buttons never change under you', () => {

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentDef, LiveAgent } from '../gen/models.ts';
 import {
-  areaMiddle,
+  areaRect,
   BASE_FLOOR,
   BASE_H,
   deskSeat,
@@ -212,18 +212,37 @@ describe('floorFor', () => {
   });
 });
 
-describe('areaMiddle', () => {
-  it('puts the work area left of the lounge, both inside the office', () => {
+describe('areaRect', () => {
+  it('puts the work area left of the lounge, side by side, both inside the office', () => {
     for (const residents of [0, 3, 40]) {
       const floor = floorFor(desksUpTo(8), residents, [], 1600);
-      const work = areaMiddle(floor, 'work');
-      const lounge = areaMiddle(floor, 'lounge');
-      expect(work).toBeGreaterThan(0);
-      expect(work).toBeLessThan(lounge);
-      expect(lounge).toBeLessThan(1);
-      // The work area's middle is inside its walls; the lounge's is past them.
-      expect(work * floor.width).toBeLessThan(floor.workEnd);
-      expect(lounge * floor.width).toBeGreaterThan(floor.workEnd);
+      const work = areaRect(floor, 'work');
+      const lounge = areaRect(floor, 'lounge');
+      expect(work.x0).toBe(0);
+      expect(work.x1).toBe(lounge.x0);
+      // The work area ends at its glass walls; the lounge stops where the rooms stand.
+      expect(work.x1).toBeGreaterThan(floor.workEnd);
+      expect(lounge.x1).toBeLessThan(floor.width);
+      expect(lounge.x1).toBeGreaterThan(lounge.x0);
+      // Resting agents stroll only inside it.
+      const strolling = loungeArea(floor);
+      if (strolling) {
+        expect(strolling.x0).toBeGreaterThanOrEqual(lounge.x0);
+        expect(strolling.x1).toBeLessThanOrEqual(lounge.x1);
+        expect(strolling.y1).toBeLessThanOrEqual(lounge.y1);
+      }
+      expect(work.y1).toBeLessThan(floor.height);
+      expect(areaRect(floor, 'all')).toEqual({ x0: 0, y0: 0, x1: floor.width, y1: floor.height });
+    }
+  });
+
+  it('keeps every lounge seat inside the lounge', () => {
+    const floor = floorFor(desksUpTo(8), 12, [], 1600);
+    const lounge = areaRect(floor, 'lounge');
+    for (let index = 0; index < 12; index++) {
+      const seat = loungeSeat(floor, index);
+      expect(seat.x).toBeGreaterThan(lounge.x0);
+      expect(seat.x).toBeLessThan(lounge.x1);
     }
   });
 });

@@ -65,6 +65,10 @@ interface OfficeUi extends OfficeFilters {
   /** The Conversations page's project tab. */
   threadProject: string;
   projectsTab: ProjectsTab;
+  /** Counts the clicks on Where on the floor, so the view frames a part again on a second click. */
+  areaFramed: number;
+  /** Shows only one part of the floor, or all of it, and frames it in the view. */
+  showArea: (area: AreaFilter) => void;
   zoomBy: (direction: number) => void;
   fit: () => void;
   set: (patch: Partial<OfficeUiFields>) => void;
@@ -117,6 +121,9 @@ export const useOfficeUi = create<OfficeUi>((set) => ({
   floorList: null,
   floorListFull: false,
   mode: 'instruct',
+  areaFramed: 0,
+  showArea: (area) =>
+    set((state) => ({ area, areaFramed: state.areaFramed + 1, follow: false, team: null })),
   zoomBy: (direction) =>
     set((state) => {
       const zoom = nextZoom(state.zoom, direction);
@@ -172,13 +179,15 @@ export function filesShown(filters: Pick<OfficeFilters, 'project' | 'team' | 'ar
 }
 
 /**
- * Which part of the floor an agent is in, by what it is doing: resting in the lounge when idle,
- * and in the work area otherwise, which takes in the rooms it works in, such as the meeting room.
- * A workflow sub-agent never rests in the lounge: off duty, it leaves from where it worked. It
- * follows the agent's state, so an agent leaves a view as it gets up, not when it arrives.
+ * Which part of the floor an agent is in, by what it is doing: in the work area at its desk,
+ * resting in the lounge when idle, or elsewhere, which is a room such as the meeting room, where a
+ * lead briefs a new sub-agent. A workflow sub-agent never rests in the lounge: off duty, it leaves
+ * from where it worked. It follows the agent's state, so an agent leaves a view as it gets up.
  */
-export function areaOf(agent: Pick<LiveAgent, 'state' | 'workflow'>): Exclude<AreaFilter, 'all'> {
-  return STATE_LOCATIONS[agent.state] === 'lounge' && !agent.workflow ? 'lounge' : 'work';
+export function areaOf(agent: Pick<LiveAgent, 'state' | 'workflow'>): 'work' | 'lounge' | 'room' {
+  const location = STATE_LOCATIONS[agent.state] ?? 'desk';
+  if (location === 'lounge') return agent.workflow ? 'work' : 'lounge';
+  return location === 'desk' ? 'work' : 'room';
 }
 
 /** The key of the conversation between two agents, by name. */

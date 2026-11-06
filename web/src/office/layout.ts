@@ -226,14 +226,20 @@ export function loungeBox(floor: Floor): { x0: number; y0: number; x1: number; y
 }
 
 /**
- * Where the middle of a part of the floor is, as a share of the office's width: the work area
- * inside its walls, or the lounge from that wall to the rooms, for the view to move to when only
- * that part is shown.
+ * The part of the floor a view shows when only it is chosen, in world pixels: the work area inside
+ * its glass walls, the open lounge from that wall to where the rooms stand, or the whole office.
  */
-export function areaMiddle(floor: Floor, area: 'work' | 'lounge'): number {
-  const wall = workWalls(floor).right;
-  const middle = area === 'work' ? wall / 2 : (wall + floor.width - ROOMS_W) / 2;
-  return middle / floor.width;
+export function areaRect(
+  floor: Floor,
+  area: 'all' | 'work' | 'lounge',
+): { x0: number; y0: number; x1: number; y1: number } {
+  const walls = workWalls(floor);
+  if (area === 'work') return { x0: 0, y0: 0, x1: walls.right + 4, y1: walls.front + 4 };
+  // Down to just below where resting agents stroll, which is lower than the work area's front.
+  if (area === 'lounge') {
+    return { x0: walls.right + 4, y0: 0, x1: floor.width - ROOMS_W, y1: floor.height - 40 };
+  }
+  return { x0: 0, y0: 0, x1: floor.width, y1: floor.height };
 }
 
 /** Where lounge seat `index` is: a resting agent's own spot, where it first stands. */

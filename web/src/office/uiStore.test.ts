@@ -68,17 +68,18 @@ describe('inScope', () => {
     const shown = (area: 'all' | 'work' | 'lounge') =>
       everyone.filter((item) => inScope(item, filters({ area }), everyone)).map((item) => item.id);
     expect(shown('all')).toEqual(['busy', 'resting', 'briefing']);
-    expect(shown('work')).toEqual(['busy', 'briefing']);
+    expect(shown('work')).toEqual(['busy']);
     expect(shown('lounge')).toEqual(['resting']);
   });
 });
 
 describe('areaOf', () => {
-  it('puts idle agents in the lounge and everyone else in the work area', () => {
+  it('puts idle agents in the lounge, those at their desks in the work area, and the rest in a room', () => {
     expect(areaOf(agent({ state: 'idle' }))).toBe('lounge');
-    for (const state of ['thinking', 'approval', 'error', 'paused', 'done', 'spawning'] as const) {
+    for (const state of ['thinking', 'approval', 'error', 'paused', 'done'] as const) {
       expect(areaOf(agent({ state }))).toBe('work');
     }
+    expect(areaOf(agent({ state: 'spawning' }))).toBe('room');
   });
 
   it('never puts a workflow sub-agent in the lounge, as it leaves when off duty', () => {

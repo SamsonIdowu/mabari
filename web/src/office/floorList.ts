@@ -141,24 +141,25 @@ export interface AreaCount {
 }
 
 /**
- * The counts on the work area and lounge buttons: who each would show, in the project or team
- * the floor shows, whichever part is chosen now. The lounge counts agent files resting there.
+ * The counts on the Where on the floor buttons: who each would show, in the project or team the
+ * floor shows, whichever part is chosen now. The lounge counts agent files resting there, and the
+ * whole office counts everyone, with those in a room, who are in neither part.
  */
 export function areaCounts(
   office: { agents: LiveAgent[]; defs: AgentDef[] },
   filters: OfficeFilters,
-): Record<'work' | 'lounge', AreaCount> {
+): Record<'all' | 'work' | 'lounge', AreaCount> {
   const everywhere = { ...filters, area: 'all' as const };
   const here = agentsHere(office.agents, everywhere);
   const files = filesShown(everywhere)
     ? restingDefs(office.defs, onFloor(office.agents)).length
     : 0;
-  const count = (area: 'work' | 'lounge', extra: number): AreaCount => {
-    const inArea = here.filter((agent) => areaOf(agent) === area);
+  const count = (area: 'all' | 'work' | 'lounge', extra: number): AreaCount => {
+    const inArea = here.filter((agent) => area === 'all' || areaOf(agent) === area);
     const needing = inArea.filter(needsYou);
     return { count: inArea.length + extra, need: needing.length, tone: needsTone(needing) };
   };
-  return { work: count('work', 0), lounge: count('lounge', files) };
+  return { all: count('all', files), work: count('work', 0), lounge: count('lounge', files) };
 }
 
 export function floorCounts(here: LiveAgent[]): FloorCounts {

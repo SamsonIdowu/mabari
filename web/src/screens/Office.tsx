@@ -44,9 +44,9 @@ const CHEVRON = 'M6 9l6 6 6-6';
 
 /** What each choice of where on the floor shows, for its tooltip. */
 const AREA_TITLES: Record<AreaFilter, string> = {
-  all: 'Show everyone on the floor',
-  work: 'Show only agents in the work area: at their desks or in a room, working',
-  lounge: 'Show only agents resting in the lounge, and agent files not running',
+  all: 'Show the whole office and everyone in it',
+  work: 'Zoom in on the work area, and show only the agents at their desks',
+  lounge: 'Zoom in on the lounge, and show only the agents resting there',
 };
 
 const useFilters = () => {
@@ -267,6 +267,7 @@ function ModelMenu({ agents, close }: { agents: LiveAgent[]; close: () => void }
 function FilterBar({ office, scoped }: { office: Snapshot; scoped: LiveAgent[] }) {
   const filters = useFilters();
   const set = useOfficeUi((state) => state.set);
+  const showArea = useOfficeUi((state) => state.showArea);
   const clearFilters = useOfficeUi((state) => state.clearFilters);
   const [menu, setMenu] = useState<Menu>(null);
   const toggle = (name: Menu) => setMenu(menu === name ? null : name);
@@ -302,7 +303,7 @@ function FilterBar({ office, scoped }: { office: Snapshot; scoped: LiveAgent[] }
   ];
   const inArea = areaCounts(office, filters);
   const areas: [AreaFilter, string, number][] = [
-    ['all', 'Whole office', inArea.work.count + inArea.lounge.count],
+    ['all', 'Whole office', inArea.all.count],
     ['work', 'Work area', inArea.work.count],
     ['lounge', 'Lounge', inArea.lounge.count],
   ];
@@ -374,7 +375,7 @@ function FilterBar({ office, scoped }: { office: Snapshot; scoped: LiveAgent[] }
               className={filters.area === id ? 'on' : ''}
               aria-pressed={filters.area === id}
               title={AREA_TITLES[id]}
-              onClick={() => set({ area: id })}
+              onClick={() => showArea(id)}
             >
               {label} <span className="n num">{count}</span>
               {waiting ? (

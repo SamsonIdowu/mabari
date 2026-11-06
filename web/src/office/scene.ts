@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useOfficeStore } from '../data/officeStore.ts';
 import type { AgentDef, LiveAgent } from '../gen/models.ts';
-import { identityHues, providers, type ProviderName } from '../shared/tokens.ts';
+import { identityHues, providers, themes, type ProviderName } from '../shared/tokens.ts';
 import { useThemeStore } from '../theme/themeStore.ts';
 import { blk, buildBg, ell, loungeProps, PAL, R, RACKS, rrect, WORK_RACKS } from './background.ts';
 import {
@@ -9,6 +9,7 @@ import {
   FRAME_SLACK,
   frameView,
   homeView,
+  wholeView,
   teamView,
   toScreen,
   viewMatrix,
@@ -44,7 +45,7 @@ import {
   deskTile,
   floorFor,
   doorOf,
-  areaMiddle,
+  areaRect,
   loungeArea,
   loungeSeat,
   pathTo,
@@ -256,6 +257,14 @@ const sizeOf = (floor: Floor): Size => ({ width: floor.width, height: floor.heig
 const PARTY_CLEAR_TOP = 156;
 const PARTY_CLEAR_BOTTOM = 78;
 
+/**
+ * What framing a part of the floor keeps clear, in screen pixels: the wall bar with the project
+ * cards at the top, and the toolbar and scroll bar at the bottom.
+ */
+const AREA_CLEAR = { top: 64, bottom: 64 };
+/** How far in the view goes to fill the screen with a small part of the floor. */
+const AREA_MAX_ZOOM = 2;
+
 /** Draws the floor every frame. It lives outside React, which would be far too slow for this. */
 export class OfficeScene {
   hoverDesk: number | null = null;
@@ -291,8 +300,16 @@ export class OfficeScene {
   private partyColours: string[] = [];
   /** Which party the confetti went up for, so each party has one. */
   private burstFor = '';
-  /** The part of the floor shown when the view last moved to it, to move again only on a change. */
-  private areaShown = useOfficeUi.getState().area;
+  /**
+   * The choice of where on the floor the view last framed, as the part and the click's count. A
+   * reload onto a saved part frames it; the whole office at load leaves the view as it starts.
+   */
+  private areaKey = (() => {
+    const ui = useOfficeUi.getState();
+    return ui.area === 'all' ? `all|${ui.areaFramed}` : '';
+  })();
+  /** Where the view was put to frame a part, and the screen and floor it was framed for. */
+  private areaAt: { zoom: number; pan: { x: number; y: number }; shape: string } | null = null;
   /** Where the view was before it moved to the meeting room, to put it back. */
   private viewBefore: { zoom: number; pan: { x: number; y: number } } | null = null;
   /** Where the view was put to frame the room, to tell whether anyone has moved it since. */
@@ -1318,18 +1335,13 @@ export class OfficeScene {
       this.world = world;
     }
 
-    // Choosing to show only the work area or the lounge brings it into view, when the office is
-    // wider than the view. Choosing the whole office leaves the view where it is.
-    if (ui.area !== this.areaShown) {
-      this.areaShown = ui.area;
-      if (ui.area !== 'all' && this.span()) this.centreAt(areaMiddle(floor, ui.area));
-    }
+    this.frameArea(floor);
     // While a party frames the meeting room at the office's end, the view may run a little past it.
     const target = clampView(
       this.viewTarget(),
       world,
       this.visible(),
-      this.viewAt ? FRAME_SLACK : 0,
+      this.viewAt ? FRAME_SLACK : this.areaSlack(),
     );
     if (!ui.team && !ui.follow) {
       const home = homeView(this.size, world);
@@ -1400,8 +1412,92 @@ export class OfficeScene {
     };
     drawEnvelopes(c, messages, where, Date.now(), reducedMotion());
     this.drawMabariDesk(theme, t);
+    this.drawOutsideArea(theme);
     this.drawParty(dt, calm);
     c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  /**
+   * Frames the part of the floor chosen in Where on the floor: the work area or the lounge as big
+   * as the screen allows, or the whole office. It frames again on each click of the choice, and
+   * when the screen or the floor changes shape, unless the view has been moved since.
+   */
+  private frameArea(floor: Floor): void {
+    const ui = useOfficeUi.getState();
+    const { width, height } = this.size;
+    if (!width || !height) return;
+    const key = `${ui.area}|${ui.areaFramed}`;
+    const shape = `${width}x${height}|${floor.key}`;
+    const at = this.areaAt;
+    const untouched =
+      !!at &&
+      ui.zoom === at.zoom &&
+      Math.abs(ui.pan.x - at.pan.x) < 1 &&
+      Math.abs(ui.pan.y - at.pan.y) < 1;
+    if (key === this.areaKey && !(untouched && at.shape !== shape)) return;
+    this.areaKey = key;
+    const world = sizeOf(floor);
+    const frame =
+      ui.area === 'all'
+        ? wholeView(this.size, world)
+        : frameView(areaRect(floor, ui.area), this.size, world, AREA_CLEAR, AREA_MAX_ZOOM, false);
+    const home = homeView(this.size, world);
+    const rested = clampView(
+      { cx: home.x + frame.pan.x, cy: home.y + frame.pan.y, s: frame.zoom },
+      world,
+      this.visible(),
+      this.areaSlack(),
+    );
+    const pan = { x: rested.cx - home.x, y: rested.cy - home.y };
+    this.areaAt = ui.area === 'all' ? null : { zoom: frame.zoom, pan, shape };
+    ui.set({ zoom: frame.zoom, pan, follow: false, team: null });
+  }
+
+  /**
+   * How far past the office's sides the view may run while only a part of it shows: a screen's
+   * width, so a part at either end of the office can sit in the middle of the screen.
+   */
+  private areaSlack(): number {
+    if (useOfficeUi.getState().area === 'all') return 0;
+    return Math.max(FRAME_SLACK, this.visible().width);
+  }
+
+  /** Whether a point on the floor is outside the part of it chosen, where nothing shows. */
+  outsideArea(point: Point): boolean {
+    const area = useOfficeUi.getState().area;
+    if (area === 'all' || this.partyUnderWay()) return false;
+    const rect = areaRect(this.floor, area);
+    return point.x < rect.x0 || point.x > rect.x1 || point.y < rect.y0 || point.y > rect.y1;
+  }
+
+  /**
+   * With only the work area or the lounge chosen, the rest of the floor is covered, so only that
+   * part shows. Not while a party is on in the meeting room, which everyone comes to see.
+   */
+  private drawOutsideArea(theme: 'dark' | 'light'): void {
+    const area = useOfficeUi.getState().area;
+    if (area === 'all' || this.partyUnderWay()) return;
+    const c = this.context;
+    const rect = areaRect(this.floor, area);
+    const m = this.matrix();
+    const from = toScreen({ x: rect.x0, y: rect.y0 }, m);
+    const to = toScreen({ x: rect.x1, y: rect.y1 }, m);
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.beginPath();
+    c.rect(0, 0, this.size.width, this.size.height);
+    c.rect(from.x, from.y, to.x - from.x, to.y - from.y);
+    c.fillStyle = themes[theme].bg;
+    c.fill('evenodd');
+    c.strokeStyle = themes[theme].line;
+    c.lineWidth = 1;
+    c.strokeRect(
+      Math.round(from.x) + 0.5,
+      Math.round(from.y) + 0.5,
+      Math.round(to.x - from.x),
+      Math.round(to.y - from.y),
+    );
+    c.restore();
   }
 
   /**

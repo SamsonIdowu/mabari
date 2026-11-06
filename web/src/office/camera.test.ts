@@ -15,6 +15,7 @@ import {
   ZOOMS,
   viewMatrix,
   visibleWorld,
+  wholeView,
   type Size,
   type View,
   WALL_BAR,
@@ -198,6 +199,76 @@ describe('nextZoom', () => {
     expect(nextZoom(0.5, -1)).toBe(0.5);
     expect(nextZoom(2, -1)).toBe(1.5);
     expect(nextZoom(1.1, 1)).toBe(1.25);
+  });
+
+  it('goes the way asked from a zoom between the steps', () => {
+    expect(nextZoom(1.37, 1)).toBe(1.5);
+    expect(nextZoom(1.37, -1)).toBe(1.25);
+    expect(nextZoom(0.3, -1)).toBe(0.5);
+    expect(nextZoom(0.3, 1)).toBe(0.5);
+    expect(nextZoom(2.7, 1)).toBe(3);
+  });
+});
+
+describe('clampView with slack', () => {
+  it('lets an office narrower than the view move along it, within the slack', () => {
+    const world = { width: 800, height: 704 };
+    const visible = { width: 1200, height: 704 };
+    // Without slack it sits at its left edge.
+    expect(clampView({ cx: 300, cy: 352, s: 1 }, world, visible).cx).toBe(600);
+    // With slack it can be centred anywhere the slack allows.
+    expect(clampView({ cx: 300, cy: 352, s: 1 }, world, visible, 600).cx).toBe(300);
+    expect(clampView({ cx: -900, cy: 352, s: 1 }, world, visible, 600).cx).toBe(-400);
+  });
+});
+
+describe('wholeView', () => {
+  const size = { width: 1200, height: 700 };
+
+  it('stays at 100% from the start when the office fits', () => {
+    const visible = visibleWorld(size);
+    expect(wholeView(size, { width: visible.width, height: 704 })).toEqual({
+      zoom: 1,
+      pan: { x: 0, y: 0 },
+    });
+  });
+
+  it('zooms out just enough to show all of a wide office', () => {
+    const world = { width: visibleWorld(size).width * 2, height: 704 };
+    const whole = wholeView(size, world);
+    expect(whole.zoom).toBeCloseTo(0.5, 5);
+    const home = homeView(size, world);
+    const view: View = { cx: home.x + whole.pan.x, cy: home.y + whole.pan.y, s: whole.zoom };
+    const matrix = viewMatrix(view, size, world);
+    expect(toScreen({ x: 0, y: 0 }, matrix).x).toBeCloseTo(0, 3);
+    expect(toScreen({ x: world.width, y: 0 }, matrix).x).toBeCloseTo(size.width, 3);
+  });
+});
+
+describe('framing a part of the floor', () => {
+  it('fills the screen with it exactly, not at a step, and keeps all of it in view', () => {
+    const floor = floorFor({ taken: [0, 1, 2, 3], working: [0, 1, 2, 3] }, 3, [], 1400);
+    const world = sizeOf(floor);
+    const size = { width: 1400, height: 760 };
+    const clear = { top: 64, bottom: 64 };
+    for (const rect of [
+      { x0: 0, y0: 0, x1: 700, y1: 604 },
+      { x0: 700, y0: 0, x1: 1100, y1: 704 },
+    ]) {
+      const frame = frameView(rect, size, world, clear, 2, false);
+      const home = homeView(size, world);
+      const view: View = { cx: home.x + frame.pan.x, cy: home.y + frame.pan.y, s: frame.zoom };
+      const matrix = viewMatrix(view, size, world);
+      const from = toScreen({ x: rect.x0, y: rect.y0 }, matrix);
+      const to = toScreen({ x: rect.x1, y: rect.y1 }, matrix);
+      expect(from.x).toBeGreaterThanOrEqual(15);
+      expect(to.x).toBeLessThanOrEqual(size.width - 15);
+      expect(from.y).toBeGreaterThanOrEqual(clear.top - 0.5);
+      expect(to.y).toBeLessThanOrEqual(size.height - clear.bottom + 0.5);
+      // One side meets its margin: the part is as big as the screen allows.
+      const snug = Math.abs(from.x - 16) < 1 || Math.abs(from.y - clear.top) < 1;
+      expect(snug).toBe(true);
+    }
   });
 });
 

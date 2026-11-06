@@ -39,11 +39,14 @@ export function clampView(
   const H = world.height;
   const halfW = visible.width / 2 / view.s;
   const halfH = visible.height / 2 / view.s;
+  // An office narrower than the view sits at its left edge. With `slack` it may move along the
+  // view instead, so a part of it can be put in the middle of the screen.
+  const narrow = slack ? Math.min(halfW + slack, Math.max(W - halfW - slack, view.cx)) : halfW;
   return {
     s: view.s,
     // `slack` lets the view run a little past the sides, so a room at the very end of the office
     // can be put in the middle of the screen for a moment.
-    cx: halfW >= W / 2 ? halfW : Math.min(W - halfW + slack, Math.max(halfW - slack, view.cx)),
+    cx: halfW >= W / 2 ? narrow : Math.min(W - halfW + slack, Math.max(halfW - slack, view.cx)),
     cy: halfH >= H / 2 ? H / 2 : Math.min(H - halfH, Math.max(halfH, view.cy)),
   };
 }
@@ -72,6 +75,7 @@ export function frameView(
   world: Size,
   clear: { top: number; bottom: number },
   maxZoom = 2,
+  steps = true,
 ): { zoom: number; pan: Point } {
   const fit = fitScale(size);
   const margin = 16;
@@ -80,7 +84,11 @@ export function frameView(
   const availW = Math.max(40, size.width - 2 * margin);
   const availH = Math.max(40, size.height - clear.top - clear.bottom);
   const wanted = Math.min(maxZoom, availW / roomW, availH / roomH);
-  const zoom = [...ZOOMS].reverse().find((one) => one <= wanted + 1e-6) ?? ZOOMS[0]!;
+  // A room a party frames takes one of the zooms the controls know; a part of the floor someone
+  // chose fills the screen exactly, as far as it can.
+  const zoom = steps
+    ? ([...ZOOMS].reverse().find((one) => one <= wanted + 1e-6) ?? ZOOMS[0]!)
+    : Math.max(MIN_FIT, wanted);
   // Where on the screen the middle of the rect should be, and the view that puts it there.
   const at = { x: size.width / 2, y: clear.top + availH / 2 };
   const offsetX = (size.width - world.width * fit) / 2;
@@ -90,6 +98,21 @@ export function frameView(
   const cy = (world.height / 2 - (at.y - offsetY) / fit) / zoom + centre.y;
   const home = homeView(size, world);
   return { zoom, pan: { x: cx - home.x, y: cy - home.y } };
+}
+
+/** The furthest out the view goes to show a whole office or a part of it. */
+export const MIN_FIT = 0.25;
+
+/**
+ * The zoom and pan that show the whole office: 100% at its start when it fits the view, and
+ * zoomed out just enough to show all of it when it has grown wider.
+ */
+export function wholeView(size: Size, world: Size): { zoom: number; pan: Point } {
+  const visible = visibleWorld(size);
+  if (world.width <= visible.width + 1) return { zoom: 1, pan: { x: 0, y: 0 } };
+  const home = homeView(size, world);
+  const zoom = Math.max(MIN_FIT, visible.width / world.width);
+  return { zoom, pan: { x: world.width / 2 - home.x, y: world.height / 2 - home.y } };
 }
 
 /** Within this ratio of shapes the prototype's office covers the view instead of fitting in it. */
@@ -199,8 +222,19 @@ export function teamView(corners: Point[], world: Size = BASE_WORLD): View {
   };
 }
 
+/**
+ * The next zoom in or out. From a zoom between the steps, such as one that frames a part of the
+ * floor, it goes to the next step that way, so zooming in never zooms out.
+ */
 export function nextZoom(current: number, direction: number): number {
   const found = ZOOMS.indexOf(current);
+  if (found < 0 && Number.isFinite(current) && direction !== 0) {
+    const next =
+      direction > 0
+        ? ZOOMS.find((one) => one > current)
+        : [...ZOOMS].reverse().find((one) => one < current);
+    return next ?? (direction > 0 ? ZOOMS.at(-1)! : ZOOMS[0]!);
+  }
   const index = found < 0 ? FIT_INDEX : found;
   return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, index + direction))]!;
 }

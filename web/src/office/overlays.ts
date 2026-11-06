@@ -172,7 +172,9 @@ function renderTags(layer: HTMLElement, scene: OfficeScene, agents: LiveAgent[])
       element.innerHTML = `<div class="bub"></div><div class="tag ${providerClass(walker)}"><span class="nt"></span><span class="qd" hidden>Waiting to deliver</span><span class="mchip" hidden></span></div>`;
       layer.appendChild(element);
     }
-    const visible = inScope(walker, ui, agents) && matches(walker, ui);
+    // An agent on its way across the floor has no tag over the part that is covered.
+    const visible =
+      inScope(walker, ui, agents) && matches(walker, ui) && !scene.outsideArea(walker);
     element.hidden = !visible;
     if (!visible) continue;
 
@@ -630,6 +632,8 @@ function renderMabari(layer: HTMLElement, scene: OfficeScene): Label {
   const m = scene.manager;
   const point = scene.screenOf({ x: m.x, y: scene.mabariHome ? m.y + 20 : m.y - 58 });
   element.classList.toggle('away', !scene.mabariHome);
+  // Its desk is in the lobby, outside the work area and the lounge, so it goes with the floor there.
+  element.hidden = scene.outsideArea(m);
   element.style.left = `${(point.x / width) * 100}%`;
   element.style.top = `${(point.y / height) * 100}%`;
   if (element.textContent !== scene.mabariLabel) element.textContent = scene.mabariLabel;

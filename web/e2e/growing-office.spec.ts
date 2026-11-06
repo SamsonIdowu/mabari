@@ -223,19 +223,44 @@ test('the floor shows only the work area or only the lounge at a click, and says
   await expect(work.locator('.badge')).not.toHaveClass(/calm/);
   await expect(page.getByRole('button', { name: 'Clear filters' })).toBeVisible();
 
+  // The lounge fills the view, and the rest of the floor is covered.
+  await expect.poll(() => coveredAtRightEdge(page)).toBe(true);
+
   await work.click();
   await expect(ledger).toBeVisible();
   await expect(napper).toBeHidden();
   await expect(file).toBeHidden();
   await expect(work.locator('.badge')).toHaveCount(0);
+  // The view zooms to the work area, with the lounge beside it covered.
+  await expect.poll(() => coveredAtRightEdge(page)).toBe(true);
+  await expect(page.locator('#zoomPct')).not.toHaveText('100%');
 
-  // The choice is remembered across a reload, as the other filters are.
+  // The choice is remembered across a reload, as the other filters are, and framed again.
   await page.reload();
   await expect(work).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.tag .nt', { hasText: 'Ledger' })).toBeVisible();
+  await expect.poll(() => coveredAtRightEdge(page)).toBe(true);
 
+  // The whole office shows all of it again, out to its far end.
   await whole.click();
   await expect(napper).toBeVisible();
   await expect(ledger).toBeVisible();
   await expect(file).toBeVisible();
+  await expect.poll(() => coveredAtRightEdge(page)).toBe(false);
+  // Nothing is left off to the side, so there is nothing to scroll to.
+  await expect(page.locator('.oscroll')).toBeHidden();
 });
+
+/** Whether the floor's right edge, halfway down, is covered as outside the part chosen. */
+async function coveredAtRightEdge(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const canvas = document.getElementById('floor') as HTMLCanvasElement;
+    const context = canvas.getContext('2d')!;
+    const [r, g, b] = context.getImageData(canvas.width - 4, canvas.height / 2, 1, 1).data;
+    const probe = document.createElement('canvas').getContext('2d')!;
+    probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    probe.fillRect(0, 0, 1, 1);
+    const [br, bg, bb] = probe.getImageData(0, 0, 1, 1).data;
+    return r === br && g === bg && b === bb;
+  });
+}
